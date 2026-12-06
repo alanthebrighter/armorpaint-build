@@ -1,0 +1,65 @@
+name: Build ArmorPaint Windows
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout ArmorPaint
+        uses: actions/checkout@v4
+        with:
+          repository: armory3d/armorpaint
+          ref: main
+          submodules: recursive
+          path: armorpaint
+
+      - name: Install Vulkan SDK
+        uses: jakoch/install-vulkan-sdk-action@v1
+        with:
+          vulkan_version: latest
+          install_runtime: false
+          cache: true
+          stripdown: true
+
+      - name: Compile ArmorPaint
+        working-directory: armorpaint
+        run: |
+          cd paint
+          ../base/make --compile
+
+      - name: Package executable
+        shell: pwsh
+        run: |
+          $build = "$env:GITHUB_WORKSPACE\armorpaint\paint\build"
+          $exe = Get-ChildItem $build -Filter "ArmorPaint.exe" -Recurse |
+            Select-Object -First 1
+
+          if (-not $exe) {
+            throw "ArmorPaint.exe não encontrado após a compilação."
+          }
+
+          $data = Join-Path $build "out\data"
+
+          if (-not (Test-Path $data)) {
+            throw "Pasta de dados não encontrada: $data"
+          }
+
+          $package = "$env:GITHUB_WORKSPACE\package"
+          New-Item -ItemType Directory -Force -Path $package | Out-Null
+
+          Copy-Item $exe.FullName "$package\ArmorPaint.exe"
+          Copy-Item $data "$package\data" -Recurse
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ArmorPaint-Windows-x64
+          path: package/
+          if-no-files-found: error
+          retention-days: 7
